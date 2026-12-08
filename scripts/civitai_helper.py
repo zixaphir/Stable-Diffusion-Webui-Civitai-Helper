@@ -120,6 +120,13 @@ def on_ui_tabs():
             value="",
             elem_id="ch_py_msg_txtbox"
         )
+        py_prompt_txtbox = gr.Textbox(
+            label="Prompt Update From Python",
+            visible=False,
+            lines=1,
+            value="",
+            elem_id="ch_py_prompt_txtbox"
+        )
 
         js_open_url_btn = gr.Button(
             value="Open Model Url",
@@ -158,16 +165,27 @@ def on_ui_tabs():
             js_action_civitai.add_trigger_words,
             inputs=[js_msg_txtbox],
             outputs=[
-                txt2img_prompt, img2img_prompt
+                txt2img_prompt, img2img_prompt, py_prompt_txtbox
             ]
+        ).then(
+            fn=None,
+            _js="(payload) => { if (window.ch_apply_prompt_payload) window.ch_apply_prompt_payload(payload); }",
+            inputs=[py_prompt_txtbox],
+            outputs=[]
         )
         js_use_preview_prompt_btn.click(
             js_action_civitai.use_preview_image_prompt,
             inputs=[js_msg_txtbox],
             outputs=[
                 txt2img_prompt, txt2img_neg_prompt,
-                img2img_prompt, img2img_neg_prompt
+                img2img_prompt, img2img_neg_prompt,
+                py_prompt_txtbox
             ]
+        ).then(
+            fn=None,
+            _js="(payload) => { if (window.ch_apply_prompt_payload) window.ch_apply_prompt_payload(payload); }",
+            inputs=[py_prompt_txtbox],
+            outputs=[]
         )
         js_rename_card_btn.click(
             js_action_civitai.rename_model_by_path,

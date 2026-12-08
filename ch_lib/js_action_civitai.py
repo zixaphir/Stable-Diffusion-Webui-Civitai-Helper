@@ -1,9 +1,11 @@
 """ -*- coding: UTF-8 -*-
 handle msg between js and python side
 """
+import json
 import os
 from pathlib import Path
 import webbrowser
+import gradio as gr
 from . import util
 from . import model
 from . import civitai
@@ -66,34 +68,34 @@ def open_model_url(msg):
 def add_trigger_words(msg):
     """
     add trigger words to prompt
-    parameter: model_type, search_term, prompt
-    return: [new_prompt, new_prompt]
-        - new prompt with trigger words, return twice for txt2img and img2img
+    parameter: model_type, search_term, prompt, active_tab
+    return: [txt2img_prompt, img2img_prompt, py_prompt_payload]
     """
     util.printD("Start add_trigger_words")
 
     result = msg_handler.parse_js_msg(msg)
     if not result:
         util.printD("Parsing js ms failed")
-        return None
+        return [gr.update(), gr.update(), ""]
 
     model_type = result["model_type"]
     search_term = result["search_term"]
     prompt = result["prompt"]
+    active_tab = result.get("active_tab")
 
     model_info = civitai.load_model_info_by_search_term(model_type, search_term)
     if not model_info:
         util.printD(f"Failed to get model info for {model_type} {search_term}")
-        return [prompt, prompt]
+        return [gr.update(), gr.update(), ""]
 
     if "trainedWords" not in model_info.keys():
         util.printD(f"Failed to get trainedWords from info file for {model_type} {search_term}")
-        return [prompt, prompt]
+        return [gr.update(), gr.update(), ""]
 
     trained_words = model_info.get("trainedWords", [])
     if len(trained_words) == 0:
         util.printD(f"trainedWords from info file for {model_type} {search_term} is empty")
-        return [prompt, prompt]
+        return [gr.update(), gr.update(), ""]
 
     # guess if trained words are a list of words or list of prompts
     prompt_list = ',' in trained_words[0]
@@ -110,39 +112,41 @@ def add_trigger_words(msg):
 
     util.printD("End add_trigger_words")
 
-    # add to prompt
-    return [new_prompt, new_prompt]
+    if active_tab == "txt2img":
+        return [new_prompt, gr.update(), ""]
+    if active_tab == "img2img":
+        return [gr.update(), new_prompt, ""]
+    if active_tab:
+        return [gr.update(), gr.update(), json.dumps({"tab": active_tab, "prompt": new_prompt})]
+    return [new_prompt, new_prompt, ""]
 
 
 def use_preview_image_prompt(msg):
     """
     use preview image's prompt as prompt
-    parameter: model_type, model_name, prompt, neg_prompt
-    return: [new_prompt, new_neg_prompt, new_prompt, new_neg_prompt,]
-        - return twice for txt2img and img2img
+    parameter: model_type, model_name, prompt, neg_prompt, active_tab
+    return: [txt2img_prompt, txt2img_neg_prompt, img2img_prompt, img2img_neg_prompt, py_prompt_payload]
     """
     util.printD("Start use_preview_image_prompt")
 
     result = msg_handler.parse_js_msg(msg)
     if not result:
         util.printD("Parsing js ms failed")
-        return None
+        return [gr.update(), gr.update(), gr.update(), gr.update(), ""]
 
     model_type = result["model_type"]
     search_term = result["search_term"]
-    prompt = result["prompt"]
-    neg_prompt = result["neg_prompt"]
-
+    active_tab = result.get("active_tab")
 
     model_info = civitai.load_model_info_by_search_term(model_type, search_term)
     if not model_info:
         util.printD(f"Failed to get model info for {model_type} {search_term}")
-        return [prompt, neg_prompt, prompt, neg_prompt]
+        return [gr.update(), gr.update(), gr.update(), gr.update(), ""]
 
     images = model_info.get("images", [])
     if len(images) == 0:
         util.printD(f"No images from info file for {model_type} {search_term}")
-        return [prompt, neg_prompt, prompt, neg_prompt]
+        return [gr.update(), gr.update(), gr.update(), gr.update(), ""]
 
     # get prompt from preview images' meta data
     preview_prompt = ""
@@ -158,11 +162,27 @@ def use_preview_image_prompt(msg):
 
     if not preview_prompt:
         util.printD(f"There is no prompt of {model_type} {search_term} in its preview image")
-        return [prompt, neg_prompt, prompt, neg_prompt]
+        return [gr.update(), gr.update(), gr.update(), gr.update(), ""]
 
     util.printD("End use_preview_image_prompt")
 
-    return [preview_prompt, preview_neg_prompt, preview_prompt, preview_neg_prompt]
+    if active_tab == "txt2img":
+        return [preview_prompt, preview_neg_prompt, gr.update(), gr.update(), ""]
+    if active_tab == "img2img":
+        return [gr.update(), gr.update(), preview_prompt, preview_neg_prompt, ""]
+    if active_tab:
+        return [
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            json.dumps({
+                "tab": active_tab,
+                "prompt": preview_prompt,
+                "neg_prompt": preview_neg_prompt,
+            }),
+        ]
+    return [preview_prompt, preview_neg_prompt, preview_prompt, preview_neg_prompt, ""]
 
 
 def dl_model_new_version(msg):
