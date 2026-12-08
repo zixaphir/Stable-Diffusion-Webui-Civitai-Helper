@@ -119,11 +119,18 @@ const get_new_ch_py_msg = (max_count = 5) => new Promise((resolve, reject) => {
 
 function getActiveTabType() {
     const currentTab = get_uiCurrentTabContent();
+    if (!currentTab) {
+        return null;
+    }
     switch (currentTab.id) {
         case "tab_txt2img":
             return "txt2img";
         case "tab_img2img":
             return "img2img";
+        case "tab_video":
+            return "video";
+        case "tab_audio":
+            return "audio";
     }
     return null;
 }
@@ -135,27 +142,57 @@ function getExtraTabs(prefix) {
 
 
 function getActivePrompt() {
-    const currentTab = get_uiCurrentTabContent();
-    switch (currentTab.id) {
-        case "tab_txt2img":
-            return currentTab.querySelector("#txt2img_prompt textarea");
-        case "tab_img2img":
-            return currentTab.querySelector("#img2img_prompt textarea");
+    const tabType = getActiveTabType();
+    if (!tabType) {
+        return null;
     }
-    return null;
+    const currentTab = get_uiCurrentTabContent();
+    return currentTab?.querySelector(`#${tabType}_prompt textarea`) || null;
 }
 
 
 function getActiveNegativePrompt() {
-    const currentTab = get_uiCurrentTabContent();
-    switch (currentTab.id) {
-        case "tab_txt2img":
-            return currentTab.querySelector("#txt2img_neg_prompt textarea");
-        case "tab_img2img":
-            return currentTab.querySelector("#img2img_neg_prompt textarea");
+    const tabType = getActiveTabType();
+    if (!tabType) {
+        return null;
     }
-    return null;
+    const currentTab = get_uiCurrentTabContent();
+    return currentTab?.querySelector(`#${tabType}_neg_prompt textarea`) || null;
 }
+
+
+window.ch_apply_prompt_payload = function(payload) {
+    if (!payload) {
+        return;
+    }
+    let data;
+    try {
+        data = typeof payload === "string" ? JSON.parse(payload) : payload;
+    } catch (err) {
+        return;
+    }
+    if (!data || !data.tab) {
+        return;
+    }
+    const app = gradioApp();
+    const applyField = (selector, value) => {
+        if (value === undefined || value === null) {
+            return;
+        }
+        const el = app.querySelector(selector);
+        if (!el) {
+            return;
+        }
+        el.value = value;
+        if (typeof updateInput === "function") {
+            updateInput(el);
+        } else {
+            el.dispatchEvent(new Event("input", {bubbles: true}));
+        }
+    };
+    applyField(`#${data.tab}_prompt textarea`, data.prompt);
+    applyField(`#${data.tab}_neg_prompt textarea`, data.neg_prompt);
+};
 
 
 //button's click function
@@ -220,6 +257,9 @@ window.add_trigger_words = function(e, model_type, search_term) {
 
     // get active prompt
     const act_prompt = getActivePrompt();
+    if (!act_prompt) {
+        return;
+    }
 
     //msg to python side
     const msg = {
@@ -228,6 +268,7 @@ window.add_trigger_words = function(e, model_type, search_term) {
         search_term: search_term,
         prompt: act_prompt.value,
         neg_prompt: "",
+        active_tab: getActiveTabType(),
     };
 
     // fill to msg box
@@ -255,6 +296,9 @@ window.use_preview_prompt = function(e, model_type, search_term) {
     // get active prompts
     const act_prompt = getActivePrompt();
     const neg_prompt = getActiveNegativePrompt();
+    if (!act_prompt) {
+        return;
+    }
 
     //msg to python side
     const msg = {
@@ -262,7 +306,8 @@ window.use_preview_prompt = function(e, model_type, search_term) {
         model_type: model_type,
         search_term: search_term,
         prompt: act_prompt.value,
-        neg_prompt: neg_prompt.value,
+        neg_prompt: neg_prompt ? neg_prompt.value : "",
+        active_tab: getActiveTabType(),
     };
 
     // fill to msg box
@@ -616,6 +661,9 @@ function waitForExtraTabs(tab, extra_tabs) {
     });
 
     const extra_networks = getExtraTabs(tab);
+    if (!extra_networks) {
+        return;
+    }
 
     const options = {
         subtree: true,
@@ -875,7 +923,7 @@ onUiLoaded(() => {
     // createUI = createUI();
 
     // get all extra network tabs
-    const tab_prefix_list = ["txt2img", "img2img"];
+    const tab_prefix_list = ["txt2img", "img2img", "video", "audio"];
     const model_type_list = ["textual_inversion", "hypernetworks", "checkpoints", "lora", "lycoris"];
 
     // update extra network tab pages' cards
@@ -909,10 +957,18 @@ onUiLoaded(() => {
             }
 
             //get active extratab
+            const currentTabContent = get_uiCurrentTabContent();
+            if (!currentTabContent) {
+                continue;
+            }
             const re = new RegExp(`${tab_prefix}_(.+)_cards_html$`);
-            const active_extra_tab = Array.from(get_uiCurrentTabContent().querySelectorAll('.extra-network-cards'))
-                .find(el => el.closest('.tabitem').style.display === 'block')
-                ?.id.match(re)[1];
+            const active_el = Array.from(currentTabContent.querySelectorAll('.extra-network-cards'))
+                .find(el => el.closest('.tabitem')?.style.display === 'block');
+            const active_match = active_el?.id?.match(re);
+            if (!active_match) {
+                continue;
+            }
+            const active_extra_tab = active_match[1];
 
             const active_extra_tab_type = getShortModelTypeFromFull(active_extra_tab);
 
@@ -931,6 +987,9 @@ onUiLoaded(() => {
                 }
 
                 extra_network_node = getModelCardsEl(tab_prefix, js_model_type);
+                if (!extra_network_node) {
+                    continue;
+                }
 
                 // get all card nodes
                 cards = extra_network_node.querySelectorAll(".card");
@@ -949,6 +1008,9 @@ onUiLoaded(() => {
     //add refresh button to extra network's toolbar
     for (const prefix of tab_prefix_list) {
         const extra_tab = getExtraTabs(prefix);
+        if (!extra_tab || !extra_tab.firstChild) {
+            continue;
+        }
         const headers = extra_tab.firstChild.children;
 
         for (const header of headers) {
